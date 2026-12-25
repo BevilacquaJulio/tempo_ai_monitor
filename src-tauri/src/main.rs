@@ -60,11 +60,15 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             preferences::get_preferences, preferences::save_preferences, preferences::connect_provider, preferences::remove_provider, preferences::set_pin,
             preferences::get_ui_state, preferences::save_ui_state,
-            desktop::open_dashboard, desktop::hide_panel, desktop::set_desktop_language,
+            desktop::open_dashboard, desktop::hide_panel, desktop::set_desktop_language, desktop::set_unsaved_changes,
             discovery::scan_providers,
             monitor::usage_snapshot, monitor::session_history, monitor::request_refresh, monitor::refresh_claude, monitor::refresh_antigravity, monitor::test_saved_integrations, monitor::data_location, monitor::clear_history,
             updates::check_for_updates, updates::open_release_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start TempoAI");
+        .build(tauri::generate_context!())
+        .expect("failed to start TempoAI")
+        .run(|_, event| {
+            // No code means the last window closed: keep running in the tray. Quit always passes one.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event { api.prevent_exit(); }
+        });
 }

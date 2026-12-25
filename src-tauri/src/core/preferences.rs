@@ -8,7 +8,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{atomic::AtomicU64, Mutex},
+    sync::{atomic::{AtomicBool, AtomicU64}, Mutex},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -247,6 +247,9 @@ pub struct DesktopState {
     pub shortcut_issue: Mutex<bool>,
     pub quick_position: Mutex<desktop::PanelPosition>,
     pub quick_save_seq: AtomicU64,
+    pub quick_hide_seq: AtomicU64,
+    /// Settings edits not saved yet: the closed dashboard stays in memory instead of losing them.
+    pub unsaved_changes: AtomicBool,
     recovery: Mutex<Recovery>,
 }
 
@@ -357,7 +360,7 @@ pub fn strip_windows_verbatim(path: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     let normalized = if let Some(rest) = text.strip_prefix(r"\\?\") {
         // Verbatim UNC paths (`\\?\UNC\server\share`) must never be treated as local drives.
-        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case(r"UNC\") {
+        if rest.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"UNC\")) {
             return None;
         }
         rest
@@ -864,6 +867,7 @@ pub fn save_preferences(app: AppHandle, window: WebviewWindow, state: State<'_, 
         *state.shortcut_issue.lock().unwrap_or_else(|error| error.into_inner()) = false;
     }
     let sources_changed = app.state::<monitor::Monitor>().reset_changed_sources(&current, &settings);
+    let pinned = settings.pin_panel;
     *current = settings;
     let mut recovery = state.recovery.lock().unwrap_or_else(|error| error.into_inner());
     recovery.warning = None;
@@ -871,6 +875,7 @@ pub fn save_preferences(app: AppHandle, window: WebviewWindow, state: State<'_, 
     drop(active);
     drop(current);
     drop(_store_guard);
+    desktop::apply_pin(&app, pinned);
     let _ = app.emit("preferences-updated", ());
     if sources_changed {
         let _ = app.emit("usage-updated", ());
@@ -886,6 +891,7 @@ pub fn set_pin(app: AppHandle, window: WebviewWindow, state: State<'_, DesktopSt
         settings.pin_panel = pinned;
         Ok(())
     }).map_err(str::to_owned)?;
+    desktop::apply_pin(&app, pinned);
     let _ = app.emit("preferences-updated", ());
     Ok(())
 }
@@ -1124,6 +1130,8 @@ mod tests {
         use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOTE};
         assert!(!is_local_path(Path::new(r"\\server\share\export")));
         assert!(strip_windows_verbatim(Path::new(r"\\?\UNC\server\share\file.json")).is_none());
+        // An accented folder right after the drive puts a multi-byte character at the prefix boundary.
+        assert_eq!(strip_windows_verbatim(Path::new(r"\\?\C:\Área\codex.exe")), Some(PathBuf::from(r"C:\Área\codex.exe")));
         assert!(!local_drive_type(DRIVE_REMOTE));
         assert!(local_drive_type(DRIVE_FIXED));
 

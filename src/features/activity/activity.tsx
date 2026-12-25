@@ -10,7 +10,7 @@ import { useSessionHistory } from '@/hooks/use-usage'
 import { useDisplay } from '@/lib/display'
 import { desktop } from '@/services/desktop'
 import { formatCompact, formatDateTime, formatNumber, formatPercent, formatUsd } from '@/lib/format'
-import { summarizeCache, summarizeCost } from '@/providers/pricing'
+import { countUnpriced, summarizeCache, summarizeCost } from '@/providers/pricing'
 import { providerName } from '@/providers/registry'
 import type { UsageSnapshot } from '@/providers/types'
 import {
@@ -69,6 +69,7 @@ function ActivityContent({ snapshot, now, providerChoices }: { snapshot: UsageSn
   const chart = useAccount ? codexAccountUsage(snapshot.codexDailyTokens ?? [], activityPeriod, now, language) : dailyUsage(matching, activityPeriod, now, language)
   const values = chart.flatMap(({ tokens }) => tokens === null ? [] : [tokens])
   const cost = summarizeCost(matching)
+  const unpriced = countUnpriced(matching)
   const cache = summarizeCache(matching)
   const projects = projectBreakdown(matching, t('Unknown project'))
   const models = modelBreakdown(matching, t('Model unavailable'))
@@ -95,7 +96,10 @@ function ActivityContent({ snapshot, now, providerChoices }: { snapshot: UsageSn
       <MetricCard
         label="API-equivalent cost (est.)"
         value={formatUsd(cost, language)}
-        hint={cost !== null ? t('Separate from subscription billing') : undefined}
+        hint={[
+          cost !== null && t('Separate from subscription billing'),
+          unpriced > 0 && t(unpriced === 1 ? '1 session without a known price' : '{count} sessions without a known price', { count: unpriced }),
+        ].filter(Boolean).join(' · ') || undefined}
       />
       <MetricCard
         label="Prompt cache efficiency"

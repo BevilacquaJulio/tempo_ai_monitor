@@ -1,10 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { savePreferences, type PreferenceError, type Preferences } from '@/services/desktop'
+import { desktop, savePreferences, setUnsavedChanges, type PreferenceError, type Preferences } from '@/services/desktop'
 
 export function usePreferencesDraft(refresh: () => Promise<unknown>) {
   const [draft, setDraft] = useState<Partial<Preferences>>({})
   const client = useQueryClient()
+  const dirty = Object.keys(draft).length > 0
+  // A closed dashboard is unloaded to save memory; this keeps it alive while there are edits to lose.
+  useEffect(() => {
+    if (desktop) void setUnsavedChanges(dirty).catch(() => {})
+  }, [dirty])
   const save = useMutation({
     mutationFn: (settings: Preferences) => savePreferences({
       ...settings, localProviders: (settings.localProviders ?? []).map((source) => ({ ...source, path: source.path.trim() })),

@@ -43,7 +43,7 @@ export const readDemoUsage: UsageReader = async () => {
       id: `sample-${index}`, providerId: claude ? 'claude' : 'codex',
       projectName: projects[index % projects.length],
       gitBranch: branches[index % branches.length],
-      model: claude ? (index % 3 === 0 ? 'Claude Opus' : 'Claude Sonnet') : 'GPT Codex',
+      model: claude ? (index % 3 === 0 ? 'claude-opus-5-6' : 'claude-sonnet-5-6') : 'gpt-6.3-astra',
       startedAt: new Date(last - (12 + index % 5 * 7) * minute).toISOString(),
       lastActivityAt: new Date(last).toISOString(),
       inputTokens: input, outputTokens: output,

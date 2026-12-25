@@ -21,7 +21,7 @@ npm.cmd run release
 Em uma máquina de teste Windows 11:
 
 1. Instale, abra e confirme que nenhum provedor começa conectado e que a tela inicial exibe a varredura local (**Escanear minhas IAs**). Confira também os estados vazios em Atividade e no Monitor rápido.
-2. Abra o Monitor rápido pela bandeja e com `Ctrl+Alt+W` enquanto outro aplicativo está em foco. Confira alternância, esconder ao perder foco, fixar (permanecendo aberto ao abrir o painel), redimensionar/arrastar, fechar para a bandeja e encerrar por **Sair do TempoAI** (*Quit TempoAI*).
+2. Abra o Monitor rápido pela bandeja e com `Ctrl+Alt+W` enquanto outro aplicativo está em foco. Confira alternância, fixar (sempre por cima das outras janelas e aberto ao abrir o painel), desfixar (continua aberto como janela comum), redimensionar/arrastar, fechar para a bandeja e encerrar por **Sair do TempoAI** (*Quit TempoAI*).
 3. Abra uma segunda instância e confirme que a primeira recebe foco. Teste um atalho já ocupado e confirme que o app preserva o anterior. Valide a opção **Iniciar com o Windows** após reiniciar.
 4. Siga o [guia de integração](integrations.md) com contas de teste (Claude Code, OpenAI Codex, Google Antigravity e arquivo JSON local). Compare janelas e horários de renovação com cada provedor e teste ausência de login, indisponibilidade e leituras desatualizadas.
 5. Com notificações do Windows habilitadas, verifique entrega e ausência de duplicação no mesmo ciclo. Suspenda e retome o computador e confira atualização e marcação de dados desatualizados. Verifique uso de CPU e memória com o painel aberto e em segundo plano.

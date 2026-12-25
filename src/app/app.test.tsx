@@ -46,7 +46,7 @@ it('labels demo quotas and supports manual refresh, activity filters and session
   await user.click(screen.getByRole('button', { name: '30 days' }))
   expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
   await user.selectOptions(screen.getByLabelText('Provider'), 'codex')
-  await user.selectOptions(screen.getByLabelText('Model'), 'Claude Opus')
+  await user.selectOptions(screen.getByLabelText('Model'), 'claude-opus-5-6')
   expect(screen.getByText('No matching sessions')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Clear filters' }))
   await user.click(screen.getAllByRole('button', { name: /View session details/ })[0])

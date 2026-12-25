@@ -48,5 +48,6 @@ Escolha qualquer outro agente detectado (Gemini CLI, Copilot CLI, Cursor, OpenCo
 - O histórico agregado (até 92 dias para suportar visualizações de 7, 30 e 90 dias) fica em `history.sqlite`, com limpeza automática de registros expirados e opção manual de apagar em **Configurações → Seus dados**.
 - As preferências ficam em `preferences.json` com escrita atômica e backup automático em caso de corrupção.
 - Os custos exibidos na aba **Atividade** são **estimativas locais equivalentes a API (USD)** calculadas por tabela de referência por modelo — são sempre sinalizados como separados da fatura da sua assinatura.
+- A tabela usa os preços padrão oficiais por nome exato de modelo. Modelos sem preço público (como `codex-auto-review`) ficam sem custo, e a tela informa quantas sessões ficaram fora do total. A escrita de cache do Claude usa o preço de 1 hora, que é o que o Claude Code grava em assinaturas.
 - O **Share Studio** gera SVG e Markdown 100% localmente, com ocultação de nomes de projetos e branches ativada por padrão.
 - Alertas nativos do Windows (opt-in em Configurações) funcionam para Claude Code, OpenAI Codex e Google Antigravity, deduplicados por provedor, janela, renovação e limiar.

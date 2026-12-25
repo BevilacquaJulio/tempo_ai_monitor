@@ -8,27 +8,80 @@ interface ModelRate {
   cacheWrite: number
 }
 
-const RATES: readonly [RegExp, ModelRate][] = [
-  [/claude[- ]opus[- ]4[.-][56]/i, { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 }],
-  [/claude[- ]opus/i, { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 }],
-  [/claude[- ]sonnet/i, { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }],
-  [/claude[- ]haiku[- ]4/i, { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 }],
-  [/claude[- ]3[.-]5[- ]haiku|claude[- ]haiku/i, { input: 0.8, output: 4, cacheRead: 0.08, cacheWrite: 1 }],
-  [/codex[- ]mini|gpt-5[.-]?mini/i, { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0.25 }],
-  [/gpt-5|gpt[- ]codex|codex/i, { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 }],
-  [/gpt-4\.1[- ]mini/i, { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: 0.4 }],
-  [/gpt-4\.1/i, { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 2 }],
-  [/gpt-4o[- ]mini/i, { input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0.15 }],
-  [/gpt-4o/i, { input: 2.5, output: 10, cacheRead: 1.25, cacheWrite: 2.5 }],
-  [/\bo4-mini\b/i, { input: 1.1, output: 4.4, cacheRead: 0.275, cacheWrite: 1.1 }],
-  [/\bo3-mini\b/i, { input: 1.1, output: 4.4, cacheRead: 0.55, cacheWrite: 1.1 }],
-  [/\bo3\b/i, { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 2 }],
-]
+const rate = (input: number, output: number, cacheRead: number, cacheWrite: number): ModelRate => ({ input, output, cacheRead, cacheWrite })
+
+/**
+ * Standard rates checked on 2026-12-25 against platform.claude.com/docs/en/about-claude/pricing and developers.openai.com/api/docs/pricing.
+ * Names are exact on purpose: a new model shows no cost until its price is added, instead of inheriting an old one.
+ * shortcut: Claude cache writes use the 1-hour price Claude Code pays on subscriptions, split 5-minute writes if API-key users need precision.
+ * shortcut: Haiku 5.5 (up to 100K) and GPT (up to 272K) use the short-prompt price, read tokens per request if longer prompts become common.
+ */
+const RATES = new Map<string, ModelRate>([
+  ['claude-fable-5-2', rate(8, 40, 0.2, 16)],
+  ['claude-mythos-5-2', rate(8, 40, 0.2, 16)],
+  ['claude-fable-5-1', rate(10, 50, 0.25, 20)],
+  ['claude-mythos-5-1', rate(10, 50, 0.25, 20)],
+  ['claude-fable-5', rate(10, 50, 1, 20)],
+  ['claude-mythos-5', rate(10, 50, 1, 20)],
+  ['claude-opus-5-6', rate(4, 20, 0.2, 8)],
+  ['claude-opus-5-5', rate(4, 20, 0.2, 8)],
+  ['claude-opus-5', rate(5, 25, 0.5, 10)],
+  ['claude-opus-4-8', rate(5, 25, 0.5, 10)],
+  ['claude-opus-4-7', rate(5, 25, 0.5, 10)],
+  ['claude-opus-4-6', rate(5, 25, 0.5, 10)],
+  ['claude-opus-4-5', rate(5, 25, 0.5, 10)],
+  ['claude-opus-4-1', rate(15, 75, 1.5, 30)],
+  ['claude-opus-4', rate(15, 75, 1.5, 30)],
+  ['claude-sonnet-5-6', rate(2, 10, 0.1, 4)],
+  ['claude-sonnet-5-5', rate(2, 10, 0.1, 4)],
+  ['claude-sonnet-5', rate(2, 10, 0.2, 4)],
+  ['claude-sonnet-4-6', rate(3, 15, 0.3, 6)],
+  ['claude-sonnet-4-5', rate(3, 15, 0.3, 6)],
+  ['claude-sonnet-4', rate(3, 15, 0.3, 6)],
+  ['claude-haiku-5-5', rate(0.1, 0.5, 0.01, 0.2)],
+  ['claude-haiku-4-5', rate(1, 5, 0.1, 2)],
+  ['gpt-6.3-astra', rate(8, 40, 0.4, 10)],
+  ['gpt-6.2-astra', rate(8, 40, 0.4, 10)],
+  ['gpt-6-astra', rate(10, 50, 1, 12.5)],
+  ['gpt-6.2-sol', rate(2, 10, 0.1, 2.5)],
+  ['gpt-6.1-sol', rate(2, 10, 0.1, 2.5)],
+  ['gpt-6-sol', rate(2, 10, 0.2, 2.5)],
+  ['gpt-6.1-terra', rate(1, 5, 0.05, 1.25)],
+  ['gpt-6-luna', rate(0.1, 0.5, 0.01, 0.125)],
+  ['gpt-5.6-sol', rate(5, 30, 0.5, 6.25)],
+  ['gpt-5.6-terra', rate(2, 12, 0.2, 2.5)],
+  ['gpt-5.6-luna', rate(0.2, 1.2, 0.02, 0.25)],
+  ['gpt-5.5', rate(5, 30, 0.5, 5)],
+  ['gpt-5.4', rate(2.5, 15, 0.25, 2.5)],
+  ['gpt-5.4-mini', rate(0.75, 4.5, 0.075, 0.75)],
+  ['gpt-5.4-nano', rate(0.2, 1.25, 0.02, 0.2)],
+  ['gpt-5.3-codex', rate(1.75, 14, 0.175, 1.75)],
+  ['gpt-5.2-codex', rate(1.75, 14, 0.175, 1.75)],
+  ['gpt-5.2', rate(1.75, 14, 0.175, 1.75)],
+  ['gpt-5.1-codex-max', rate(1.25, 10, 0.125, 1.25)],
+  ['gpt-5.1-codex-mini', rate(0.25, 2, 0.025, 0.25)],
+  ['gpt-5.1-codex', rate(1.25, 10, 0.125, 1.25)],
+  ['gpt-5.1', rate(1.25, 10, 0.125, 1.25)],
+  ['gpt-5-codex', rate(1.25, 10, 0.125, 1.25)],
+  ['gpt-5', rate(1.25, 10, 0.125, 1.25)],
+  ['gpt-5-mini', rate(0.25, 2, 0.025, 0.25)],
+  ['gpt-5-nano', rate(0.05, 0.4, 0.005, 0.05)],
+  ['codex-mini-latest', rate(1.5, 6, 0.375, 1.5)],
+  ['gpt-4.1', rate(2, 8, 0.5, 2)],
+  ['gpt-4.1-mini', rate(0.4, 1.6, 0.1, 0.4)],
+  ['gpt-4o', rate(2.5, 10, 1.25, 2.5)],
+  ['gpt-4o-mini', rate(0.15, 0.6, 0.075, 0.15)],
+  ['o4-mini', rate(1.1, 4.4, 0.275, 1.1)],
+  ['o3-mini', rate(1.1, 4.4, 0.55, 1.1)],
+  ['o3', rate(2, 8, 0.5, 2)],
+])
 
 export function lookupRate(model: string | null): ModelRate | null {
   if (!model) return null
-  const match = RATES.find(([pattern]) => pattern.test(model))
-  return match ? match[1] : null
+  const name = model.toLowerCase()
+    .replace(/^.*(?=claude-)/, '') // Cloud prefix, such as "us.anthropic."
+    .replace(/[-@]\d{8}.*$|-\d{4}-\d{2}-\d{2}$|-v\d.*$|\[.*$/, '') // Release date, cloud revision or "[1m]"
+  return RATES.get(name) ?? null
 }
 
 function cacheParts(session: SessionRecord): { read: number; write: number } {
@@ -104,4 +157,9 @@ export function summarizeCost(sessions: SessionRecord[]): number | null {
     }
   }
   return known ? total : null
+}
+
+/** Sessions with tokens but no known price, which the total cost leaves out. */
+export function countUnpriced(sessions: SessionRecord[]): number {
+  return sessions.filter((session) => session.totalTokens !== null && !lookupRate(session.model)).length
 }

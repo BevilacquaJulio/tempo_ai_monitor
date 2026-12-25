@@ -121,7 +121,7 @@ function PreferencesForm({ state, editor, data, reloadUsage, scan }: { state: Pr
         {toggle('autostart', 'Start with Windows')}
         {toggle('minimizeToTray', 'Keep running when dashboard closes', 'TempoAI stays next to the clock so alerts keep working.')}
         {toggle('openPanelAtStartup', 'Open Quick Monitor at startup')}
-        {toggle('pinPanel', 'Keep Quick Monitor open when it loses focus', 'Also keeps Quick Monitor open when you open the dashboard.')}
+        {toggle('pinPanel', 'Keep Quick Monitor on top of other windows', 'Also keeps Quick Monitor open when you open the dashboard.')}
         <SettingRow title="Quick Monitor shortcut" value={
           <TextField name="shortcut" label="Quick Monitor shortcut" hideLabel placeholder="Ctrl+Alt+W" value={settings.shortcut} onChange={(value) => set('shortcut', value)}
             error={fieldError('shortcut') ?? (state.shortcutConflict && draft.shortcut === undefined ? 'The saved shortcut could not be registered. Enter a different combination.' : undefined)} />

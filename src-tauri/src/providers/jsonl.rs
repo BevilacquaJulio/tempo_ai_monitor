@@ -5,7 +5,7 @@ use crate::{
 use chrono::DateTime;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{BufRead, BufReader, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -38,23 +38,6 @@ pub struct ParsedClaudeFile {
     cache_creation_tokens: u64,
     request_count: u64,
     has_usage: bool,
-}
-
-impl ParsedClaudeFile {
-    fn recompute_totals(&mut self) {
-        self.input_tokens = 0;
-        self.output_tokens = 0;
-        self.cache_read_tokens = 0;
-        self.cache_creation_tokens = 0;
-        self.request_count = self.requests.len() as u64;
-        self.has_usage = !self.requests.is_empty();
-        for &(input, output, cache_read, cache_create) in self.requests.values() {
-            self.input_tokens = self.input_tokens.saturating_add(input);
-            self.output_tokens = self.output_tokens.saturating_add(output);
-            self.cache_read_tokens = self.cache_read_tokens.saturating_add(cache_read);
-            self.cache_creation_tokens = self.cache_creation_tokens.saturating_add(cache_create);
-        }
-    }
 }
 
 #[derive(Clone, Default)]
@@ -92,6 +75,7 @@ pub struct ParsedCodexFile {
     request_count: u64,
     has_usage: bool,
     rate_limits: Option<(i64, Option<String>, Value)>,
+    has_own_id: bool,
 }
 
 impl ParsedCodexFile {
@@ -368,7 +352,7 @@ fn parse_claude_into(parsed: &mut ParsedClaudeFile, path: &Path, cutoff: i64) {
         parsed.line_count = line_count;
     }
     parsed.cutoff = cutoff;
-    parsed.recompute_totals();
+    parsed.has_usage = !parsed.requests.is_empty();
 }
 
 pub fn read_claude_sessions(root: &Path, now: i64, clear_cutoff: i64, cache: &mut ClaudeLogCache) -> Sessions {
@@ -426,7 +410,12 @@ pub fn read_claude_sessions(root: &Path, now: i64, clear_cutoff: i64, cache: &mu
         next_cache.insert(resolved_file, (modified, length, parsed));
     }
 
-    for (_, _, entry) in next_cache.values() {
+    // Forked sessions copy old messages into a new file: the oldest file keeps them, so each message counts once.
+    // The fixed order also gives a session the model of its main file, not of a subagent that wrote its own.
+    let mut entries: Vec<_> = next_cache.iter().map(|(path, (_, _, entry))| (path, entry)).collect();
+    entries.sort_by_key(|(path, entry)| (entry.started_at.unwrap_or(i64::MAX), entry.last_activity_at, *path));
+    let mut counted: HashSet<&str> = HashSet::new();
+    for (_, entry) in entries {
         let Some(id) = entry.session_id.clone() else { continue };
         let Some(last) = entry.last_activity_at.filter(|ts| *ts <= now + 300 && *ts >= cutoff_epoch && *ts > clear_cutoff) else { continue };
         let slot = merged.entry(id.clone()).or_insert_with(|| ParsedClaudeFile {
@@ -439,7 +428,7 @@ pub fn read_claude_sessions(root: &Path, now: i64, clear_cutoff: i64, cache: &mu
         if entry.git_branch.is_some() {
             slot.git_branch = entry.git_branch.clone();
         }
-        if entry.model.is_some() {
+        if slot.model.is_none() {
             slot.model = entry.model.clone();
         }
         if let Some(start) = entry.started_at {
@@ -448,11 +437,17 @@ pub fn read_claude_sessions(root: &Path, now: i64, clear_cutoff: i64, cache: &mu
         slot.last_activity_at = Some(slot.last_activity_at.map_or(last, |prev| prev.max(last)));
         if entry.has_usage {
             slot.has_usage = true;
-            slot.input_tokens = slot.input_tokens.saturating_add(entry.input_tokens);
-            slot.output_tokens = slot.output_tokens.saturating_add(entry.output_tokens);
-            slot.cache_read_tokens = slot.cache_read_tokens.saturating_add(entry.cache_read_tokens);
-            slot.cache_creation_tokens = slot.cache_creation_tokens.saturating_add(entry.cache_creation_tokens);
-            slot.request_count = slot.request_count.saturating_add(entry.request_count);
+            for (key, &(input, output, cache_read, cache_create)) in &entry.requests {
+                // "line:N" stands in for a missing id and only identifies a message inside its own file.
+                if !key.starts_with("line:") && !counted.insert(key) {
+                    continue;
+                }
+                slot.input_tokens = slot.input_tokens.saturating_add(input);
+                slot.output_tokens = slot.output_tokens.saturating_add(output);
+                slot.cache_read_tokens = slot.cache_read_tokens.saturating_add(cache_read);
+                slot.cache_creation_tokens = slot.cache_creation_tokens.saturating_add(cache_create);
+                slot.request_count += 1;
+            }
         }
     }
     *cache = next_cache;
@@ -528,7 +523,12 @@ fn parse_codex_into(parsed: &mut ParsedCodexFile, path: &Path, cutoff: i64) {
         match kind {
             "session_meta" => {
                 if let Some(id) = safe_text(&payload["id"], 120) {
+                    // Subagent files start with their own metadata, followed by a copy of the parent's.
+                    if parsed.has_own_id && parsed.session_id.as_ref() != Some(&id) {
+                        return;
+                    }
                     parsed.session_id = Some(id);
+                    parsed.has_own_id = true;
                 }
                 if let Some(name) = project_basename(&payload["cwd"]) {
                     parsed.project_name = Some(name);
@@ -865,6 +865,33 @@ mod tests {
     }
 
     #[test]
+    fn claude_forks_count_copied_messages_once_and_subagents_never_change_the_session_model() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let subagents = dir.path().join("app").join("main").join("subagents");
+        fs::create_dir_all(&subagents).unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let line = |session: &str, ago: i64, id: &str, model: &str, input: u64| {
+            json!({"type":"assistant","sessionId":session,"timestamp":providers::iso(now - ago).unwrap(),"message":{"id":id,"model":model,"usage":{"input_tokens":input,"output_tokens":0}}}).to_string()
+        };
+        let copied = line("main", 300, "msg_1", "claude-opus-5-6", 1000);
+        fs::write(dir.path().join("app").join("main.jsonl"), format!("{copied}\n")).unwrap();
+        fs::write(subagents.join("agent-1.jsonl"), format!("{}\n", line("main", 200, "msg_2", "claude-haiku-5-5", 10))).unwrap();
+        let fork = [line("fork", 300, "msg_1", "claude-opus-5-6", 1000), line("fork", 100, "msg_3", "claude-opus-5-6", 5)];
+        fs::write(dir.path().join("app").join("fork.jsonl"), format!("{}\n", fork.join("\n"))).unwrap();
+
+        // Every fresh cache iterates in a different order, which is what used to flip the model.
+        for _ in 0..20 {
+            let sessions = read_claude_sessions(dir.path(), now, 0, &mut ClaudeLogCache::new());
+            let find = |id: &str| sessions.iter().map(|(_, row)| row).find(|row| row["id"] == id).unwrap();
+            assert_eq!(sessions.len(), 2);
+            assert_eq!(find("claude:main")["totalTokens"], 1010);
+            assert_eq!(find("claude:main")["model"], "claude-opus-5-6");
+            assert_eq!(find("claude:fork")["totalTokens"], 5);
+            assert_eq!(find("claude:fork")["requestCount"], 1);
+        }
+    }
+
+    #[test]
     fn clear_cutoff_excludes_pre_clear_tokens_even_when_old_sessions_resume() {
         let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let now = chrono::Utc::now().timestamp();
@@ -905,6 +932,28 @@ mod tests {
         assert_eq!(row["outputTokens"], 100);
         assert_eq!(row["totalTokens"], 500);
         assert_eq!(row["requestCount"], 1);
+    }
+
+    #[test]
+    fn codex_subagents_count_under_their_own_id_despite_the_copied_parent_metadata() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let at = |ago: i64| providers::iso(now - ago).unwrap();
+        let meta = |ago: i64, id: &str, started: i64| json!({"timestamp":at(ago),"type":"session_meta","payload":{"id":id,"cwd":"C:\\code\\api","timestamp":at(started)}}).to_string();
+        let model = |ago: i64, name: &str| json!({"timestamp":at(ago),"type":"turn_context","payload":{"model":name}}).to_string();
+        let tokens = |ago: i64, total: u64| json!({"timestamp":at(ago),"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":total,"output_tokens":0,"total_tokens":total}}}}).to_string();
+        let write = |name: &str, lines: &[String]| fs::write(dir.path().join(name), format!("{}\n", lines.join("\n"))).unwrap();
+        write("rollout-parent.jsonl", &[meta(600, "parent", 600), model(600, "gpt-6.3-astra"), tokens(30, 5000)]);
+        // Codex writes the subagent first, then copies the parent's metadata and turns into the same file.
+        write("rollout-child.jsonl", &[meta(300, "child", 300), meta(300, "parent", 600), model(300, "gpt-6.3-astra"), model(299, "gpt-6.2-sol"), tokens(200, 700)]);
+
+        let sessions = read_codex_sessions(dir.path(), now, 0, &mut CodexLogCache::new()).sessions;
+        let find = |id: &str| sessions.iter().map(|(_, row)| row).find(|row| row["id"] == id).unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(find("codex:parent")["totalTokens"], 5000);
+        assert_eq!(find("codex:child")["totalTokens"], 700);
+        assert_eq!(find("codex:child")["model"], "gpt-6.2-sol");
+        assert_eq!(find("codex:child")["startedAt"], json!(at(300)));
     }
 
     #[test]

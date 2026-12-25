@@ -14,7 +14,7 @@ const desktop = vi.hoisted(() => ({
   getDataLocation: vi.fn(), hidePanel: vi.fn(), readDesktopUsage: vi.fn(), readDesktopSessions: vi.fn(),
   refreshDesktop: vi.fn(), refreshClaude: vi.fn(), refreshAntigravity: vi.fn(), setPanelPin: vi.fn(), scanProviders: vi.fn(),
   connectProvider: vi.fn(), removeProvider: vi.fn(), getUiState: vi.fn(), saveUiState: vi.fn(),
-  checkForUpdates: vi.fn(), openReleaseUrl: vi.fn(),
+  checkForUpdates: vi.fn(), openReleaseUrl: vi.fn(), setUnsavedChanges: vi.fn(),
 }))
 const events = vi.hoisted(() => new Map<string, () => void>())
 vi.mock('@tauri-apps/api/event', () => ({
@@ -49,6 +49,7 @@ beforeEach(() => {
   desktop.refreshClaude.mockResolvedValue(undefined)
   desktop.refreshAntigravity.mockResolvedValue(undefined)
   desktop.openReleaseUrl.mockResolvedValue(undefined)
+  desktop.setUnsavedChanges.mockResolvedValue(undefined)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -120,6 +121,7 @@ it('keeps a preference draft through route changes without legacy Advanced optio
 
   const shortcut = screen.getByRole('textbox', { name: 'Quick Monitor shortcut' })
   await user.clear(shortcut)
+  expect(desktop.setUnsavedChanges).toHaveBeenLastCalledWith(true)
   await user.type(shortcut, 'Ctrl+Alt+K')
   await user.click(screen.getByRole('link', { name: 'Overview' }))
   act(() => events.get('open-settings')?.())
@@ -129,6 +131,7 @@ it('keeps a preference draft through route changes without legacy Advanced optio
 
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByText('Preferences saved.')).toBeVisible()
+  expect(desktop.setUnsavedChanges).toHaveBeenLastCalledWith(false)
   expect(desktop.savePreferences).toHaveBeenCalledTimes(1)
   expect(desktop.savePreferences.mock.calls[0][0]).toMatchObject({ shortcut: 'Ctrl+Alt+K' })
 })
@@ -502,7 +505,7 @@ it('checks GitHub Releases on demand in Settings and opens the matching .exe dow
 
   const user = renderDesktop(false, '/settings')
   const updates = within(await screen.findByRole('region', { name: 'Updates' }))
-  expect(updates.getByText('v0.1.0')).toBeVisible()
+  expect(updates.getByText(`v${__APP_VERSION__}`)).toBeVisible()
   expect(desktop.checkForUpdates).not.toHaveBeenCalled()
 
   await user.click(updates.getByRole('button', { name: 'Check for updates' }))
