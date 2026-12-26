@@ -14,6 +14,9 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 const TRAY_ID: &str = "tempo-ai";
 /// A closed Quick Monitor stays warm this long so reopening is instant; then its WebView memory is released.
 const QUICK_RELEASE_DELAY: Duration = Duration::from_secs(60);
+/// Tauri's own defaults plus software drawing, which saves about 20 MB. Both windows share one browser, so the arguments must match.
+/// shortcut: Microsoft advises against `--disable-gpu` in production; drop it if a WebView2 update breaks drawing or scrolling gets heavy.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu";
 
 fn should_hide_quick_on_dashboard(pin_panel: bool) -> bool {
     !pin_panel
@@ -21,6 +24,29 @@ fn should_hide_quick_on_dashboard(pin_panel: bool) -> bool {
 
 fn is_pinned(app: &AppHandle) -> bool {
     app.state::<DesktopState>().config.lock().unwrap_or_else(|error| error.into_inner()).pin_panel
+}
+
+/// Lets WebView2 drop caches while the user is working elsewhere. Runtimes without this API just ignore it.
+#[cfg(windows)]
+fn save_memory(window: &WebviewWindow, save: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+    let level = if save { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    let _ = window.with_webview(move |webview| unsafe {
+        let _ = webview.controller().CoreWebView2()
+            .and_then(|core| core.cast::<ICoreWebView2_19>())
+            .and_then(|core| core.SetMemoryUsageTargetLevel(level));
+    });
+}
+
+#[cfg(not(windows))]
+fn save_memory(_: &WebviewWindow, _: bool) {}
+
+/// Windows may open the window without focus, and then no focus event ever arrives.
+fn save_memory_if_unfocused(window: &WebviewWindow) {
+    if !window.is_focused().unwrap_or(true) { save_memory(window, true); }
 }
 
 fn reveal_main(main: &WebviewWindow) {
@@ -49,7 +75,8 @@ fn create_main(app: &AppHandle, settings: bool) {
         // The page is not listening for "open-settings" yet, so the route goes in the URL.
         if settings { config.url = WebviewUrl::App("index.html#/settings".into()); }
         let _ = WebviewWindowBuilder::from_config(&app, &config).and_then(|builder| builder
-            .on_page_load(|main, page| if page.event() == PageLoadEvent::Finished { reveal_main(&main); })
+            .additional_browser_args(BROWSER_ARGS)
+            .on_page_load(|main, page| if page.event() == PageLoadEvent::Finished { reveal_main(&main); save_memory_if_unfocused(&main); })
             .build());
     });
 }
@@ -167,7 +194,8 @@ fn create_quick(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
             .title(if portuguese { "Monitor rápido do TempoAI" } else { "TempoAI Quick Monitor" })
             .inner_size(348., 420.).min_inner_size(300., 260.).resizable(true).maximizable(false)
             .skip_taskbar(true).always_on_top(is_pinned(&app)).decorations(false).visible(false)
-            .on_page_load(move |quick, page| if page.event() == PageLoadEvent::Finished { reveal_quick(&quick, anchor); })
+            .additional_browser_args(BROWSER_ARGS)
+            .on_page_load(move |quick, page| if page.event() == PageLoadEvent::Finished { reveal_quick(&quick, anchor); save_memory_if_unfocused(&quick); })
             .build();
     });
 }
@@ -279,6 +307,9 @@ fn record_quick_geometry(window: &tauri::Window) {
 pub fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let config = window.state::<DesktopState>();
     let minimize_to_tray = config.config.lock().unwrap_or_else(|error| error.into_inner()).minimize_to_tray;
+    if let tauri::WindowEvent::Focused(focused) = event {
+        if let Some(webview) = window.get_webview_window(window.label()) { save_memory(&webview, !focused); }
+    }
     match event {
         tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "quick" => {
             api.prevent_close();

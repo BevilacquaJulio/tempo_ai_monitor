@@ -1,6 +1,6 @@
 {
   "name": "tempo-ai-monitor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "All your AI. One place. Local-first Windows desktop monitor for AI usage quotas, token analytics, and prompt cache efficiency.",
   "author": "Julio Bevilacqua <https://github.com/BevilacquaJulio>",
   "license": "MIT",

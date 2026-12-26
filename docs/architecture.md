@@ -17,7 +17,7 @@ O TempoAI é um aplicativo desktop **local-first** para Windows 11 construído c
 2. **Coleta desacoplada da UI**: `core/monitor.rs` executa leituras em background com controle de concorrência (`AtomicBool` + `Mutex`), cache de curto prazo e backoff automático em erros transitórios (como HTTP 429 no Claude ou falhas do CLI do Antigravity).
 3. **Leitura sob demanda de histórico**: a Visão geral e o Monitor rápido consomem `usage_snapshot(includeSessions: false)` sem abrir o SQLite; apenas a tela de Atividade solicita `session_history`.
 4. **Sincronização entre janelas**: alterações visuais (tema, idioma, escala de fonte `85%`–`125%`, cards recolhidos) são enviadas via `UiStatePatch` parcial para evitar sobrescrita concorrente entre o painel principal e o Monitor rápido.
-5. **Janelas sob demanda**: `core/desktop.rs` cria o painel e o Monitor rápido só quando são abertos. O painel é destruído ao fechar (exceto com configurações não salvas) e o Monitor rápido após 1 minuto escondido; coleta, alertas, atalho e bandeja continuam no Rust sem nenhum WebView2 na memória.
+5. **Janelas sob demanda**: `core/desktop.rs` cria o painel e o Monitor rápido só quando são abertos. O painel é destruído ao fechar (exceto com configurações não salvas) e o Monitor rápido após 1 minuto escondido; coleta, alertas, atalho e bandeja continuam no Rust sem nenhum WebView2 na memória. Com janela aberta, `BROWSER_ARGS` desliga a aceleração por GPU (cerca de 20 MB a menos, com mais CPU ao rolar o painel) e `save_memory` põe o WebView2 no modo de pouca memória enquanto a janela está sem foco.
 
 ## Garantias de segurança e privacidade
 
