@@ -45,10 +45,16 @@ if (-not (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Lib") -and (Test-P
 
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 Write-Host "Building TempoAI $version..." -ForegroundColor Cyan
+# Rust writes source paths into the binary; shorten them so the Windows user and folder names are not published.
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$root=tempo.ai" -join [char]0x1f
 npm.cmd run tauri -- build
 if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
 
 $target = Join-Path $root 'src-tauri\target\release'
+$binary = [IO.File]::ReadAllText("$target\tempo-ai.exe", [Text.Encoding]::GetEncoding(28591))
+foreach ($private in $env:USERPROFILE, $root) {
+  if ($binary.IndexOf($private, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "The executable contains a private path ($private). Nothing was copied to release\." }
+}
 $installer = Get-ChildItem "$target\bundle\nsis" -Filter "*_${version}_x64-setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $installer) { throw 'Installer not found in src-tauri\target\release\bundle\nsis.' }
 
